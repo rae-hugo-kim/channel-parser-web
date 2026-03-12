@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>채널 파서 (GitHub Pages 데모)</title>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 900px; margin: 32px auto; padding: 0 16px; }
+      input, textarea, select, button { width: 100%; margin: 8px 0 14px; padding: 10px; font-size: 14px; }
+      textarea { min-height: 120px; }
+      pre { white-space: pre-wrap; background: #111; color: #eee; padding: 16px; border-radius: 8px; }
+      .muted { color: #666; font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <h1>채널 파서 (GitHub Pages 데모)</h1>
+    <p>링크를 넣으면 텍스트를 가져와서 요약/편집본을 만들어줘.</p>
+
+    <label>웹 링크</label>
+    <input id="link" placeholder="https://..." />
+
+    <label>논의 내용 메모</label>
+    <textarea id="discussion" placeholder="채널 논의 내용 붙여넣기"></textarea>
+
+    <label>출력 형식</label>
+    <select id="output">
+      <option value="md">Markdown (.md)</option>
+      <option value="txt">Text (.txt)</option>
+    </select>
+
+    <button id="run">편집본 생성</button>
+    <p class="muted">※ Pages 데모는 Discord 채널 생성 기능이 없고, 링크 본문 요약/편집만 지원.</p>
+
+    <h3>결과</h3>
+    <pre id="result">아직 없음</pre>
+    <button id="download" disabled>다운로드</button>
+
+    <script>
+      const resultEl = document.getElementById('result');
+      const runBtn = document.getElementById('run');
+      const downloadBtn = document.getElementById('download');
+      let latest = '';
+      let ext = 'md';
+
+      function clean(s='') { return s.replace(/\s+/g, ' ').trim(); }
+      function sentences(text='') {
+        return text.split(/(?<=[.!?。！？])\s+/).map(clean).filter(x => x.length > 25);
+      }
+      function pickPoints(text, n=5) {
+        return sentences(text).slice(0, n);
+      }
+      function makeMd(url, text, discussion='') {
+        const s = sentences(text);
+        const one = s[0] || '요약 생성 실패';
+        const pts = pickPoints(text, 5);
+        return [
+          '# 편집본 요약',
+          '',
+          '## 1) 한 줄 요약',
+          `- ${one}`,
+          '',
+          '## 2) 핵심 포인트',
+          ...pts.map(p => `- ${p}`),
+          '',
+          '## 3) 상세 정리',
+          '- 배경: 본문 핵심 맥락 정리',
+          `- 무엇을 말하는가: ${pts[0] || one}`,
+          `- 근거/데이터: ${pts.find(p => /\d|%|통계|data|report/i.test(p)) || '수치 근거가 제한적임'}`,
+          `- 결론/시사점: ${pts[1] || one}`,
+          '',
+          '## 4) 논의 내용 메모',
+          discussion || '- (입력 없음)',
+          '',
+          '## 5) 원문 링크',
+          `- ${url}`,
+          ''
+        ].join('\n');
+      }
+
+      async function fetchArticle(url) {
+        const proxyUrl = `https://r.jina.ai/http://${url.replace(/^https?:\/\//, '')}`;
+        const res = await fetch(proxyUrl);
+        if (!res.ok) throw new Error(`본문 로드 실패: ${res.status}`);
+        return await res.text();
+      }
+
+      runBtn.addEventListener('click', async () => {
+        runBtn.disabled = true;
+        downloadBtn.disabled = true;
+        resultEl.textContent = '처리 중...';
+        try {
+          const link = document.getElementById('link').value.trim();
+          const discussion = document.getElementById('discussion').value;
+          ext = document.getElementById('output').value;
+          if (!link) throw new Error('링크를 입력해줘');
+
+          const raw = await fetchArticle(link);
+          let out = makeMd(link, raw, discussion);
+          if (ext === 'txt') {
+            out = out.replace(/^#{1,6}\s?/gm, '').replace(/\*\*/g, '').replace(/`/g, '');
+          }
+
+          latest = out;
+          resultEl.textContent = out;
+          downloadBtn.disabled = false;
+        } catch (e) {
+          resultEl.textContent = `에러: ${e.message}`;
+        } finally {
+          runBtn.disabled = false;
+        }
+      });
+
+      downloadBtn.addEventListener('click', () => {
+        const blob = new Blob([latest], { type: 'text/plain;charset=utf-8' });
+        const u = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = u;
+        a.download = `edited-article.${ext}`;
+        a.click();
+        URL.revokeObjectURL(u);
+      });
+    </script>
+  </body>
+</html>

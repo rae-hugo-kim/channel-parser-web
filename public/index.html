@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>채널 파서 웹</title>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 900px; margin: 40px auto; padding: 0 16px; }
+      input, textarea, select, button { width: 100%; margin-top: 8px; margin-bottom: 16px; padding: 10px; font-size: 14px; }
+      textarea { min-height: 120px; }
+      pre { white-space: pre-wrap; background: #111; color: #eee; padding: 16px; border-radius: 8px; }
+      .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      .small { color: #666; font-size: 12px; margin-top: -10px; margin-bottom: 12px; }
+    </style>
+  </head>
+  <body>
+    <h1>채널 파서 웹 MVP</h1>
+    <p>링크를 넣으면 본문을 추출/편집해서 MD/TXT로 반환해.</p>
+
+    <label>1) 새 Discord 채널 이름 (선택)</label>
+    <input id="channelName" placeholder="예: article-summary-0312" />
+
+    <label>2) 웹 링크</label>
+    <input id="link" placeholder="https://..." />
+
+    <label>3) 논의 내용 메모</label>
+    <textarea id="discussion" placeholder="여기에 채널에서 논의한 내용 붙여넣기"></textarea>
+
+    <div class="row">
+      <div>
+        <label>4) 출력 포맷</label>
+        <select id="output">
+          <option value="md">Markdown (.md)</option>
+          <option value="txt">Text (.txt)</option>
+        </select>
+      </div>
+      <div style="display:flex; align-items:flex-end;">
+        <button id="run">실행</button>
+      </div>
+    </div>
+
+    <div class="small">Discord 채널 생성은 서버 .env에 DISCORD_BOT_TOKEN, DISCORD_GUILD_ID 필요</div>
+
+    <h3>결과</h3>
+    <pre id="result">아직 없음</pre>
+    <button id="download" disabled>다운로드</button>
+
+    <script>
+      const runBtn = document.getElementById('run');
+      const resultEl = document.getElementById('result');
+      const downloadBtn = document.getElementById('download');
+      let latest = '';
+      let latestExt = 'md';
+
+      runBtn.addEventListener('click', async () => {
+        runBtn.disabled = true;
+        resultEl.textContent = '처리 중...';
+        downloadBtn.disabled = true;
+
+        const body = {
+          channelName: document.getElementById('channelName').value,
+          link: document.getElementById('link').value,
+          discussion: document.getElementById('discussion').value,
+          output: document.getElementById('output').value
+        };
+
+        try {
+          const res = await fetch('/api/process', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+          });
+          const data = await res.json();
+
+          if (!data.ok) throw new Error(data.error || '실패');
+
+          latest = data.result;
+          latestExt = data.format || 'md';
+
+          let header = '';
+          if (data.channelResult) {
+            if (data.channelResult.ok) {
+              header = `[채널 생성 완료] ${data.channelResult.channelName} - ${data.channelResult.channelUrl}\n\n`;
+            } else {
+              header = `[채널 생성 스킵/실패] ${data.channelResult.reason}\n\n`;
+            }
+          }
+
+          resultEl.textContent = header + latest;
+          downloadBtn.disabled = false;
+        } catch (e) {
+          resultEl.textContent = '에러: ' + e.message;
+        } finally {
+          runBtn.disabled = false;
+        }
+      });
+
+      downloadBtn.addEventListener('click', () => {
+        const blob = new Blob([latest], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `edited-article.${latestExt}`;
+        a.click();
+        URL.revokeObjectURL(url);
+      });
+    </script>
+  </body>
+</html>
